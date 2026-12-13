@@ -104,9 +104,6 @@
         "buildTarget": "ui:build"
       }
     },
-    "lint": {
-      "executor": "@nx/eslint:lint"
-    },
     "test": {
       "outputs": [
         "{workspaceRoot}/coverage/{projectRoot}",
@@ -129,7 +126,11 @@
         "port": 4200,
         "staticFilePath": "dist/apps/ui/browser",
         "spa": true
-      }
+      },
+      "readyWhen": {
+        "signal": true
+      },
+      "dependsOn": ["build"]
     }
   }
 }

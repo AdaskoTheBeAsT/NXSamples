@@ -20,14 +20,15 @@ Every sample answers the same three questions with a different toolchain:
 
 | Sample                             | Framework  | Bundler                             | Ejected config                                                                                                 | Runtime config source                                          | Compression strategy                                                                                                           |
 | ---------------------------------- | ---------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [`AngularEsBuild`](AngularEsBuild) | Angular 22 | esbuild (`@nx/angular:application`) | inline esbuild `plugins` + [`tools/ui-compression.config.cjs`](AngularEsBuild/tools/ui-compression.config.cjs) | `src/config.js` injected as `env-config` script                | 🏆 [`@adaskothebeast/esbuild-compressor`](https://github.com/AdaskoTheBeAsT/esbuild-compressor) 2.1 (gzip 9, Brotli 11, **Zstd 19**, AVIF, WebP) |
+| [`AngularEsBuild`](AngularEsBuild) | Angular 22 | esbuild (`@nx/angular:application`) | inline esbuild `plugins` + [`tools/ui-compression.config.cjs`](AngularEsBuild/tools/ui-compression.config.cjs) | `src/config.js` injected as `env-config` script                | 🏆 [`@adaskothebeast/esbuild-compressor`](https://github.com/AdaskoTheBeAsT/esbuild-compressor) 3.0 (gzip 9, Brotli 11, **Zstd 19**, AVIF, WebP) |
 | [`AngularWebpack`](AngularWebpack) | Angular 22 | webpack 5 (`customWebpackConfig`)   | [`apps/ui/webpack.config.js`](AngularWebpack/apps/ui/webpack.config.js)                                        | `src/config.js` injected as `env-config` script                | `compression-webpack-plugin` (gzip 9, Brotli 11, **Zstd 19**) + `sharp` (AVIF, WebP)                                           |
 | [`ReactWebpack`](ReactWebpack)     | React 19   | webpack 5 (`NxAppWebpackPlugin`)    | [`apps/ui/webpack.config.js`](ReactWebpack/apps/ui/webpack.config.js)                                          | `src/config.js` via plugin `scripts` option                    | `compression-webpack-plugin` (gzip 9, Brotli 11, **Zstd 19**) + `sharp` (AVIF, WebP)                                           |
-| [`ReactRsPack`](ReactRsPack)       | React 19   | Rspack 2                            | [`apps/ui/rspack.config.js`](ReactRsPack/apps/ui/rspack.config.js)                                             | `src/config.ts` as a **second entry point** named `env-config` | `compression-webpack-plugin` (gzip 9, Brotli 11, **Zstd 19**) + [`compress.js`](ReactRsPack/compress.js) sweep (AVIF, WebP)    |
+| [`ReactRsPack`](ReactRsPack)       | React 19   | Rspack 2 (`NxAppRspackPlugin`)      | [`apps/ui/rspack.config.js`](ReactRsPack/apps/ui/rspack.config.js)                                             | `src/config.ts` as a **second entry point** named `env-config` | `compression-webpack-plugin` (gzip 9, Brotli 11, **Zstd 19**) + [`compress.js`](ReactRsPack/compress.js) sweep (AVIF, WebP)    |
 | [`ReactVite`](ReactVite)           | React 19   | Vite 8 (rolldown)                   | [`apps/ui/vite.config.ts`](ReactVite/apps/ui/vite.config.ts)                                                   | `src/config.ts` isolated via `manualChunks`                    | `vite-plugin-compression2` (gzip 9, Brotli 11, **Zstd 19**) + [`compress.js`](ReactVite/compress.js) sweep (AVIF, WebP)        |
 | [`VueVite`](VueVite)               | Vue 3.5    | Vite 8 (rolldown)                   | [`apps/ui/vite.config.ts`](VueVite/apps/ui/vite.config.ts)                                                     | `src/config.ts` isolated via `manualChunks`                    | `vite-plugin-compression2` (gzip 9, Brotli 11, **Zstd 19**) + [`compress.js`](VueVite/compress.js) sweep (AVIF, WebP)          |
 
-Each folder is a **standalone Nx workspace** with its own `package.json`, `yarn.lock` and
+Each folder is a **standalone Nx 24.1 workspace** (inferred plugin targets, TypeScript 6,
+ESLint 10 flat config, Jest 30 / Vitest 5, Yarn 4) with its own `package.json`, `yarn.lock` and
 Playwright e2e project. Clone the repo, `cd` into any sample, and it just runs. 🎯
 
 Compression coverage, per sample:
@@ -202,17 +203,33 @@ can fall back gracefully for clients without the right `Accept-Encoding`.
 
 ### React + Rspack 🦀 (`ReactRsPack`)
 
-Rspack is webpack-API compatible, so `compression-webpack-plugin` works out of the box. The
+Rspack is webpack-API compatible, so `compression-webpack-plugin` works out of the box alongside
+`@nx/rspack/plugin`'s inferred targets (`NxAppRspackPlugin` + `NxReactRspackPlugin`). The
 interesting part is how `config.ts` becomes its own artifact: a **second entry point**.
 
 ```js
-config.entry = {
-  'env-config': path.resolve(__dirname, 'src/config.ts'),
-  main: path.resolve(__dirname, 'src/main.tsx'),
+module.exports = {
+  entry: {
+    'env-config': path.resolve(__dirname, 'src/config.ts'),
+    main: path.resolve(__dirname, 'src/main.tsx'),
+  },
+  plugins: [
+    new NxAppRspackPlugin({
+      target: 'web',
+      tsConfig: './tsconfig.app.json',
+      main: './src/main.tsx',
+      index: './src/index.html',
+      baseHref: false,
+      outputHashing: 'all',
+    }),
+    new NxReactRspackPlugin(),
+    // gzip, Brotli, and Zstd CompressionPlugin instances
+  ],
 };
 ```
 
-Zstandard here needs no external binary, because Node's `zlib` gained native Zstd support:
+Zstandard here needs no external binary, because Node's `zlib` gained native Zstd support (guarded
+with `typeof zlib.zstdCompress === 'function'` for older runtimes):
 
 ```js
 new CompressionPlugin({
@@ -224,7 +241,7 @@ new CompressionPlugin({
       callback,
     );
   },
-  exclude: /env-config(.*)\.js$/,
+  exclude: skipRuntimeConfig,
   threshold: 1024,
   compressionOptions: { level: 19 },
 });
@@ -255,7 +272,11 @@ plugins: [
       }),
     ],
   }),
-];
+  nxReadySignal(),
+],
+resolve: {
+  tsconfigPaths: true,
+},
 ```
 
 ```html
@@ -283,14 +304,18 @@ did not produce**:
 Source: [github.com/AdaskoTheBeAsT/esbuild-compressor](https://github.com/AdaskoTheBeAsT/esbuild-compressor) ·
 npm: `@adaskothebeast/esbuild-compressor`
 
-Written because Angular's esbuild pipeline had no clean compression hook. It ships **two modes**:
+Written because Angular's esbuild pipeline had no clean compression hook. As of **v3.0**, it ships
+**four modes** (all supporting AVIF/WebP image conversion via `sharp`, bounded concurrency,
+`threshold`, `skipIfLarger`, and fail-closed config validation):
 
-| Mode             | Use it when                                       | What it does                                                                                        |
-| ---------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 🔌 esbuild plugin | everything you care about passes through esbuild  | adds `.gz`, `.br` and optional `.zst` variants to in-memory output files                            |
-| 🖥️ post-build CLI | Angular `application` builder, multi-stage output | scans the finished directory, compresses JS/CSS/HTML/JSON/SVG and generates AVIF/WebP from PNG/JPEG |
+| Mode                 | Use it when                                       | What it does                                                                                        |
+| -------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 🧩 Nx executor        | Angular `application` builder in Nx workspaces    | `@adaskothebeast/esbuild-compressor:compress` target in `project.json` with schema & Nx caching     |
+| 🖥️ post-build CLI    | Angular `application` builder, multi-stage output | `esbuild-compressor` scans the output directory (`--config`, auto-discovery, `--dry-run`, `--json`) |
+| 🔧 programmatic API  | custom Node/TS build scripts & post-build hooks   | `compressDirectory()` returns per-file byte entries and aggregate savings (`stats`)                 |
+| 🔌 esbuild plugin    | single-stage esbuild output (`write: true`/false) | adds `.gz`, `.br`, optional `.zst`, and AVIF/WebP variants directly on disk or in memory           |
 
-Every algorithm is a separate switch (v2.1.0+):
+Every algorithm is a separate switch:
 
 | Option   | Default | Effect                                                             |
 | -------- | ------- | ------------------------------------------------------------------ |
@@ -312,8 +337,8 @@ module.exports = {
 Zstandard uses `zlib.zstdCompress`, so no `zstd` binary is needed; on runtimes without it the
 compressor warns once and skips `.zst` instead of failing the build.
 
-Other options that matter: `extensions`, `imageExtensions`, `imageFormats` and the all-important
-`skipFilesPattern`. 👇
+Other options that matter: `extensions`, `imageExtensions`, `imageFormats`, `threshold`,
+`skipIfLarger`, `skipUpToDate`, `dryRun`, and the all-important `skipFilesPattern`. 👇
 
 ---
 
@@ -473,8 +498,8 @@ CLI. For these samples, plain Node is enough. 🙌
 
 ## 🚀 Getting started
 
-Node.js 22.15+ or 24+ (for [native Zstd](#-zstandard-prerequisites)) and Yarn 4, pinned per
-workspace via `packageManager`. No other tooling required.
+Node.js 22.15+ or 24+ (satisfies ESLint 10 and enables [native Zstd](#-zstandard-prerequisites))
+and Yarn 4 (`yarn@4.19.0`, pinned per workspace via `packageManager`). No other tooling required.
 
 Pick a sample:
 
@@ -504,9 +529,9 @@ and then moved to Yarn 4 (`yarn set version stable`).
 
 ```text
 NXSamples/
-├── AngularEsBuild/      # Angular 22 + esbuild + @adaskothebeast/esbuild-compressor
+├── AngularEsBuild/      # Angular 22 + esbuild + @adaskothebeast/esbuild-compressor 3.0
 ├── AngularWebpack/      # Angular 22 + webpack 5 (gzip/brotli/zstd/avif/webp)
-├── ReactRsPack/         # React 19 + Rspack (env-config as second entry, native zstd)
+├── ReactRsPack/         # React 19 + Rspack 2 (NxAppRspackPlugin, env-config as second entry, native zstd)
 ├── ReactVite/           # React 19 + Vite 8 (manualChunks + compression2 + zstd)
 ├── ReactWebpack/        # React 19 + webpack 5 (NxAppWebpackPlugin ejected)
 └── VueVite/             # Vue 3.5 + Vite 8 (manualChunks + compression2 + zstd)
@@ -522,9 +547,11 @@ Every workspace follows the same shape:
 │   │   │   ├── config.js|ts        # 🌍 runtime configuration seed -> env-config bundle
 │   │   │   ├── types/window.d.ts   # 🧠 typed window._env_
 │   │   │   └── main.ts|tsx
-│   │   ├── project.json            # 🎛️ build / compress / serve targets
+│   │   ├── project.json            # 🎛️ project metadata & custom targets (e.g. compress)
 │   │   └── <bundler>.config.*      # 🔧 the ejected config
 │   └── ui-e2e/                     # 🎭 Playwright
+├── eslint.config.*                 # 🧹 ESLint 10 flat config
+├── nx.json                         # 🔌 Nx 24 inferred plugins (eslint, jest/vitest, playwright, bundler)
 └── compress.js | tools/*.cjs       # 🗜️ post-build compression (bundler dependent)
 ```
 

@@ -4,6 +4,7 @@ import type { ManualChunks } from './types/vite-chunking';
 import vue from '@vitejs/plugin-vue';
 import { compression, defineAlgorithm } from 'vite-plugin-compression2';
 import zlib from 'node:zlib';
+import { nxReadySignal } from '@nx/vite/plugins/nx-ready-signal.plugin';
 //import { viteStaticCopy } from 'vite-plugin-static-copy';
 
 const manualChunks: ManualChunks = (id: string) => {
@@ -48,6 +49,7 @@ export default defineConfig({
         }),
       ],
     }),
+    nxReadySignal(),
   ],
   resolve: {
     tsconfigPaths: true,

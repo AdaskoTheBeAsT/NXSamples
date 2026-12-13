@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 const { merge } = require('webpack-merge');
 const CompressionPlugin = require('compression-webpack-plugin');
 const zlib = require('node:zlib');

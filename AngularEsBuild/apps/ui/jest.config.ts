@@ -1,4 +1,7 @@
-const reportPath = '.reports/apps/ui/';
+const { join, resolve } = require('node:path');
+
+const workspaceRoot = resolve(__dirname, '../..');
+const reportPath = resolve(workspaceRoot, '.reports/apps/ui');
 const reportName = 'test-report';
 
 module.exports = {
@@ -23,7 +26,7 @@ module.exports = {
     'jest-preset-angular/build/serializers/html-comment',
   ],
   collectCoverage: true,
-  coverageDirectory: `../../${reportPath}coverage`,
+  coverageDirectory: '../../.reports/apps/ui/coverage',
   coverageReporters: ['cobertura', 'html', 'lcov'],
   reporters: [
     'default',
@@ -66,13 +69,13 @@ module.exports = {
         outputDirectory: reportPath,
         outputName: `${reportName}.sonar.xml`,
         reportedFilePath: 'relative',
-        relativeRootDir: './',
+        relativeRootDir: workspaceRoot,
       },
     ],
     [
       'jest-trx-results-processor',
       {
-        outputFile: `${reportPath}${reportName}.trx`,
+        outputFile: join(reportPath, `${reportName}.trx`),
       },
     ],
     [
